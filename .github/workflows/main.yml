@@ -29,7 +29,6 @@ jobs:
 
       - name: Run backend tests
         run: |
-          cd backend
           pytest
 
   build_and_push:
