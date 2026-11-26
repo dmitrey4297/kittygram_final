@@ -87,9 +87,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKER_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKER_PASSWORD }}
         run: |
-          # Очищаем токен от скрытых символов переноса строки
           CLEAN_TOKEN=$(echo "$DH_TOKEN" | tr -d '\r\n ')
-          # Передаем токен через stdin (самый надежный способ)
           printf '%s' "$CLEAN_TOKEN" | docker login docker.io -u "$DH_USER" --password-stdin
 
       - name: Build and push
