@@ -46,7 +46,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKER_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKER_PASSWORD }}
         run: |
-          echo "$DH_TOKEN" | docker login docker.io -u "$DH_USER" --password-stdin --debug
+          echo "$DH_TOKEN" | docker login docker.io -u "$DH_USER" --password-stdin
 
       - name: Build and push backend
         uses: docker/build-push-action@v5
