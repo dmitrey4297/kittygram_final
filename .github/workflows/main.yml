@@ -1,4 +1,4 @@
-name: Kittygram CI/CD
+name: Main Kittygram workflow
 
 on:
   push:
@@ -6,56 +6,109 @@ on:
       - main
 
 jobs:
-  build_and_push:
+  # 1. ТЕСТЫ БЭКЕНДА (взято из вашего файла)
+  backend_tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:13.10
+        env:
+          POSTGRES_USER: django_user
+          POSTGRES_PASSWORD: django_password
+          POSTGRES_DB: django_db
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10' # Используем 3.10, так как 3.9 может конфликтовать с зависимостями
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff
+          pip install -r ./backend/requirements.txt
+      - name: Lint with ruff and run tests
+        env:
+          POSTGRES_USER: django_user
+          POSTGRES_PASSWORD: django_password
+          POSTGRES_DB: django_db
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+        run: |
+          ruff check backend/
+          cd backend/
+          python manage.py test
+
+  # 2. ТЕСТЫ ФРОНТЕНДА (взято из вашего файла)
+  frontend_tests:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - name: Install dependencies
+        run: |
+          cd frontend/
+          npm ci
+      - name: Test frontend
+        run: |
+          cd frontend/
+          npm run test
 
-      # 1. Жесткая очистка токена и вход в Docker Hub
+  # 3. СБОРКА И ПУШ (исправленный Docker Login)
+  build_and_push_to_docker_hub:
+    runs-on: ubuntu-latest
+    needs:
+      - backend_tests
+      - frontend_tests
+    strategy:
+      matrix:
+        include:
+          - name: backend
+            context: ./backend/
+          - name: frontend
+            context: ./frontend/
+          - name: gateway
+            context: ./nginx/
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # ⚠️ ИСПРАВЛЕННЫЙ ЛОГИН: обходим баг с кодировкой
       - name: Login to Docker Hub
         env:
           DH_USER: ${{ secrets.DOCKER_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKER_PASSWORD }}
         run: |
-          # tr -d '\r\n ' удаляет все переносы строк и случайные пробелы
+          # Очищаем токен от скрытых символов переноса строки
           CLEAN_TOKEN=$(echo "$DH_TOKEN" | tr -d '\r\n ')
-          # Используем printf, который не добавляет скрытый \n
+          # Передаем токен через stdin (самый надежный способ)
           printf '%s' "$CLEAN_TOKEN" | docker login docker.io -u "$DH_USER" --password-stdin
 
-      # 2. Сборка и пуш бэкенда
-      - name: Build and push backend
+      - name: Build and push
         uses: docker/build-push-action@v5
         with:
-          context: ./backend
+          context: ${{ matrix.context }}
           push: true
-          tags: ${{ secrets.DOCKER_USERNAME }}/kittygram_backend:latest
+          tags: ${{ secrets.DOCKER_USERNAME }}/kittygram_${{ matrix.name }}:latest
 
-      # 3. Сборка и пуш фронтенда
-      - name: Build and push frontend
-        uses: docker/build-push-action@v5
-        with:
-          context: ./frontend
-          push: true
-          tags: ${{ secrets.DOCKER_USERNAME }}/kittygram_frontend:latest
-
-      # 4. Сборка и пуш gateway
-      - name: Build and push gateway
-        uses: docker/build-push-action@v5
-        with:
-          context: ./nginx
-          push: true
-          tags: ${{ secrets.DOCKER_USERNAME }}/kittygram_gateway:latest
-
-  notify:
-    needs: build_and_push
+  # 4. УВЕДОМЛЕНИЕ В ТЕЛЕГРАМ
+  send_message:
     runs-on: ubuntu-latest
+    needs: build_and_push_to_docker_hub
     steps:
-      - name: Send Telegram notification
-        uses: appleboy/telegram-action@v1.1.2
+      - name: Send message
+        uses: appleboy/telegram-action@master
         with:
           to: ${{ secrets.TELEGRAM_TO }}
           token: ${{ secrets.TELEGRAM_TOKEN }}
           message: |
-            🚀 Kittygram успешно собран и загружен на Docker Hub!
-            Ветка: ${{ github.ref_name }}
+            Kittygram: workflow успешно выполнен!
+            Автор: ${{ github.actor }}
