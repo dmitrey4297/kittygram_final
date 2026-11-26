@@ -1,0 +1,39 @@
+version: '3'
+
+volumes:
+  pg_data:
+  static:
+  media:
+
+services:
+  db:
+    image: postgres:13
+    env_file: .env
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  backend:
+    image: dmitrey4297/kittygram_backend:latest  # замените на ваш логин
+    env_file: .env
+    volumes:
+      - static:/backend_static
+      - media:/app/media
+    depends_on:
+      - db
+
+  frontend:
+    image: dmitrey4297/kittygram_frontend:latest  # замените на ваш логин
+    command: cp -r /app/build/. /static/
+    volumes:
+      - static:/static
+
+  gateway:
+    image: dmitrey4297/kittygram_gateway:latest  # замените на ваш логин
+    env_file: .env
+    ports:
+      - 9000:80
+    volumes:
+      - static:/static
+      - media:/media
+    depends_on:
+      - backend
